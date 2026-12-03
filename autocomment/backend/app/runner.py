@@ -32,7 +32,8 @@ class ScriptRunner:
         return self._last_result
 
     def _broadcast_log(self, line: str):
-        """Append to log buffer and broadcast to any SSE queue."""
+        """Append to log buffer, print to stdout, and broadcast to any SSE queue."""
+        print(line, flush=True)  # <--- TAMBAHAN: biar masuk Docker logs
         self._current_logs.append(line)
         for q in list(self._subscribers):
             try:

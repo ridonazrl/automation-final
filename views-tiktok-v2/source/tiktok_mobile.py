@@ -7,6 +7,7 @@ import uiautomator2 as u2
 import time
 import random
 import sys
+import re
 
 # ═══════════════════════════════════════════════════════
 # KONFIGURASI
@@ -16,10 +17,10 @@ VIDEO_URL = ""
 JUMLAH_SIKLUS = 5
 PACKAGE = "com.ss.android.ugc.trill"
 
-NONTON_UTAMA_AWAL = (15, 30)
-NONTON_VIDEO_BERIKUT = (8, 15)
-NONTON_UTAMA_AKHIR = (5, 12)
-JEDA_ANTAR_SIKLUS = (3, 8)
+NONTON_UTAMA_AWAL = (3, 5)
+NONTON_VIDEO_BERIKUT = (2, 3)
+NONTON_UTAMA_AKHIR = (2, 3)
+JEDA_ANTAR_SIKLUS = (1, 3)
 
 SWIPE_STEPS_BAWAH = 12
 SWIPE_STEPS_ATAS = 20
@@ -134,6 +135,107 @@ def view_satu_siklus(nomor):
 # MAIN
 # ─────────────────────────────────────────────
 
+
+# ─────────────────────────────────────────────
+# DEEP LINK HELPER (dari Grok)
+# ─────────────────────────────────────────────
+
+def extract_video_id(url: str):
+    """Ambil video ID dari URL TikTok."""
+    patterns = [
+        r'/video/(\d+)',
+        r'video/(\d+)',
+    ]
+    for p in patterns:
+        m = re.search(p, url)
+        if m:
+            return m.group(1)
+    return None
+
+
+def wait_for_video_loaded(d, timeout: int = 35) -> bool:
+    """Tunggu sampai video player muncul (bukan blank hitam / beranda)."""
+    start = time.time()
+    while time.time() - start < timeout:
+        # Cek indikator video sudah load
+        if (d(className="android.widget.VideoView").exists or
+            d(textContains="Like").exists or
+            d(description="Like").exists or
+            d(resourceId=f"{PACKAGE}:id/cover").exists):
+            print("  [✓] Video terdeteksi sudah load.")
+            return True
+
+        # Kalau masih di beranda
+        if d(text="For You").exists and d(text="Following").exists:
+            print("  [..] Masih di beranda, tunggu...")
+
+        time.sleep(1.5)
+
+    print("  [!] Timeout menunggu video load.")
+    return False
+
+
+
+def tunggu_beranda_siap(d, timeout: int = 5) -> bool:
+    """Tunggu sampai beranda TikTok benar-benar siap (bukan blank)."""
+    start = time.time()
+    while time.time() - start < timeout:
+        # Cek tab "For You" dan "Following" (indikator beranda)
+        if d(text="For You").exists and d(text="Following").exists:
+            print("  [✓] Beranda siap (For You + Following terdeteksi).")
+            return True
+        # Cek video pertama di feed (VideoView + Like)
+        if d(className="android.widget.VideoView").exists:
+            print("  [✓] Video beranda terdeteksi.")
+            return True
+        time.sleep(1)
+    print("  [!] Timeout menunggu beranda.")
+    return False
+
+
+def open_tiktok_video(d, video_url: str, max_wait: int = 35) -> bool:
+    """Buka video TikTok spesifik secara lebih reliable."""
+    video_id = extract_video_id(video_url)
+    print(f"  [*] Video ID: {video_id}")
+
+    # 1. Force stop dulu (paling penting)
+    print("  [*] Force-stopping TikTok...")
+    d.app_stop(PACKAGE)
+    time.sleep(1.5)
+
+    # 2. Coba beberapa deep link
+    intents = []
+    if video_id:
+        intents.append(f'snssdk1233://aweme/detail/{video_id}')
+        intents.append(f'snssdk1233://aweme/detail/{video_id}?refer=web&needlaunchlog=1')
+    intents.append(video_url)
+
+    success = False
+    for intent_uri in intents:
+        print(f"  [*] Trying intent: {intent_uri[:80]}...")
+        try:
+            cmd = f'am start -a android.intent.action.VIEW -d "{intent_uri}" -p {PACKAGE}'
+            d.shell(cmd)
+            time.sleep(3)
+
+            if wait_for_video_loaded(d, timeout=max_wait):
+                success = True
+                break
+        except Exception as e:
+            print(f"  [!] Intent gagal: {e}")
+            continue
+
+    if not success:
+        # Fallback terakhir
+        print("  [!] Fallback: clear task + start ulang...")
+        d.shell(f'am force-stop {PACKAGE}')
+        time.sleep(1)
+        d.shell(f'am start -a android.intent.action.VIEW -d "{video_url}" --activity-clear-task -p {PACKAGE}')
+        success = wait_for_video_loaded(d, timeout=max_wait)
+
+    return success
+
+
 def main():
     global VIDEO_URL, JUMLAH_SIKLUS
 
@@ -160,17 +262,21 @@ def main():
     try:
         print(f"[INIT] Device terhubung: {d.serial}")
 
-        # 1. Buka aplikasi
+        # 1. Buka aplikasi TikTok (app_start)
         print(f"[*] Membuka aplikasi ({PACKAGE})...")
         d.app_start(PACKAGE)
-        print("[*] Menunggu 10 detik agar aplikasi fully loaded...")
-        time.sleep(10)
+        print("[*] Menunggu beranda TikTok siap...")
+        if not tunggu_beranda_siap(d, timeout=5):
+            print("[!] Beranda tidak siap, lanjut saja...")
 
-        # 2. Buka target video via am start
+        # 2. Buka video target via am start
         print(f"[*] Membuka target: {VIDEO_URL}")
         d.shell(f'am start -a android.intent.action.VIEW -d "{VIDEO_URL}"')
-        print("[*] Menunggu 5 detik agar konten load...")
-        time.sleep(5)
+        print("[*] Menunggu 3 detik agar video target load...")
+        time.sleep(3)
+
+        # 3. Langsung scroll (siklus akan handle swipe)
+        print("[*] Video target siap, mulai siklus.\n")
 
         # 3. Loop siklus
         for i in range(1, JUMLAH_SIKLUS + 1):

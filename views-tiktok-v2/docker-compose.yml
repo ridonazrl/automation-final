@@ -8,6 +8,10 @@ services:
       context: ./source
       dockerfile: Dockerfile
     container_name: views-tiktok-v2-be
+    privileged: true
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      - /run/udev:/run/udev:ro
     restart: unless-stopped
     ports:
       - "8089:8000"

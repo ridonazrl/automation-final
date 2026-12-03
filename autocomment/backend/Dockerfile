@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # === FIX: Paksa ChromeDriver versi 156 biar sinkron sama Chrome di Windows ===
-RUN wget -q "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.80/linux64/chromedriver-linux64.zip" -O /tmp/chromedriver.zip && \
+RUN wget -q "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.37/linux64/chromedriver-linux64.zip" -O /tmp/chromedriver.zip && \
     unzip /tmp/chromedriver.zip -d /tmp/ && \
     mv /tmp/chromedriver-linux64/chromedriver /usr/local/bin/chromedriver && \
     chmod +x /usr/local/bin/chromedriver && \
